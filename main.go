@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 )
 
 const (
@@ -74,6 +75,42 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-type", "application/json")
 
 	// sending response to a client
+	w.Write(js)
+}
+
+// GET api/notifications/{id} handler-controller
+func getNotification(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+
+	id, err := strconv.Atoi(idStr)
+
+	if err != nil {
+		w.Header().Set("Content-type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error": "invalid id"}`))
+
+		return
+	}
+
+	n, ok := notifications[id]
+
+	if !ok {
+		w.Header().Set("Content-type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error": "invalid id"}`))
+
+		return
+	}
+
+	js, err := json.Marshal(n)
+
+	if err != nil {
+		fmt.Println("marshal error", err)
+
+		return
+	}
+
+	w.Header().Set("Content-type", "application/json")
 	w.Write(js)
 }
 
@@ -151,6 +188,7 @@ func main() {
 	http.HandleFunc("GET /health", healthHandler)
 
 	http.HandleFunc("GET /api/notifications", listNotifications)
+	http.HandleFunc("GET /api/notifications/{id}", getNotification)
 
 	http.HandleFunc("POST /api/notifications", createNotification)
 
