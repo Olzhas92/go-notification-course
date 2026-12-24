@@ -12,12 +12,6 @@ const (
 	appVersion = "0.1.0"
 )
 
-// map of notifications
-var (
-	notifications = map[int]Notification{}
-	nextId        int
-)
-
 type Notification struct {
 	ID        int    `json:"id"`
 	Recipient string `json:"to"`
@@ -25,6 +19,13 @@ type Notification struct {
 	Body      string `json:"body"`
 	Channel   string `json:"channel"`
 	IsUrgent  bool   `json:"urgent"`
+}
+
+// fields are in lower case,
+// i.e. they're private for this package and can't be used outside
+type Server struct {
+	notifications map[int]Notification
+	nextId        int
 }
 
 // Formating a message
@@ -49,7 +50,7 @@ func (n Notification) Validate() error {
 	return nil
 }
 
-func healthHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 	// anonymous structure
 	data := struct {
 		App     string `json: "app"`
@@ -79,11 +80,14 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET api/notifications/{id} handler-controller
-func getNotification(w http.ResponseWriter, r *http.Request) {
+func (s *Server) getNotification(w http.ResponseWriter, r *http.Request) {
+	// getting id from pathname
 	idStr := r.PathValue("id")
 
+	// parsing id
 	id, err := strconv.Atoi(idStr)
 
+	// handling invalid id in pathname
 	if err != nil {
 		w.Header().Set("Content-type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -92,8 +96,9 @@ func getNotification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	n, ok := notifications[id]
+	n, ok := s.notifications[id]
 
+	// handling absence of item with id in a map
 	if !ok {
 		w.Header().Set("Content-type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
@@ -115,10 +120,12 @@ func getNotification(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET api/notifications handler-controller
-func listNotifications(w http.ResponseWriter, r *http.Request) {
+func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
+	// slice of all notifications
 	var all []Notification
 
-	for _, n := range notifications {
+	// adding notifications
+	for _, n := range s.notifications {
 		all = append(all, n)
 	}
 
@@ -134,11 +141,13 @@ func listNotifications(w http.ResponseWriter, r *http.Request) {
 	w.Write(js)
 }
 
-func createNotification(w http.ResponseWriter, r *http.Request) {
+func (s *Server) createNotification(w http.ResponseWriter, r *http.Request) {
 	var n Notification
 
+	// turning json-bytes into Go data type
 	err := json.NewDecoder(r.Body).Decode(&n)
 
+	// handling error when parsing request data
 	if err != nil {
 		w.Header().Set("Content-type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -149,6 +158,7 @@ func createNotification(w http.ResponseWriter, r *http.Request) {
 
 	err = n.Validate()
 
+	// handling error of creating a new notification
 	if err != nil {
 		errResp := struct {
 			Error string `json: "error"`
@@ -165,9 +175,9 @@ func createNotification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	nextId++
-	n.ID = nextId
-	notifications[n.ID] = n
+	s.nextId++
+	n.ID = s.nextId
+	s.notifications[n.ID] = n
 
 	js, err := json.Marshal(n)
 
@@ -183,17 +193,30 @@ func createNotification(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	// initializing a server struct instance
+	// here s is a reference to RAM
+	s := &Server{
+		notifications: map[int]Notification{},
+	}
+
+	// // here s is a full copy of Server struct
+	// // it copies it by values,
+	// // i.e. not by reference in RAM and won't have updates
+	// s := Server{
+	// 	notifications: map[int]Notification{},
+	// }
+
 	fmt.Printf("starting %s %s on :8080\n", appName, appVersion)
 
-	http.HandleFunc("GET /health", healthHandler)
+	http.HandleFunc("GET /health", s.healthHandler)
 
-	http.HandleFunc("GET /api/notifications", listNotifications)
-	http.HandleFunc("GET /api/notifications/{id}", getNotification)
+	http.HandleFunc("GET /api/notifications", s.listNotifications)
+	http.HandleFunc("GET /api/notifications/{id}", s.getNotification)
 
-	http.HandleFunc("POST /api/notifications", createNotification)
+	http.HandleFunc("POST /api/notifications", s.createNotification)
 
 	// Starting a server and storing error message to a variable
 	http.ListenAndServe(":8080", nil)
 
-	fmt.Println(notifications)
+	fmt.Println(s.notifications)
 }
